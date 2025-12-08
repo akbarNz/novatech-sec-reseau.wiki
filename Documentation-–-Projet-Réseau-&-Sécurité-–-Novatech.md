@@ -63,8 +63,20 @@ Indiquer ce qui est inclus et exclu selon l’énoncé.
 
 #### 3.1.2 VLAN du siège
 
-| VLAN | Nom | Usage | Sous-réseau | Justification |
-| ---- | --- | ----- | ----------- | ------------- |
+
+ID VLAN | Nom | Description | Justification
+-- | -- | -- | --
+10 | ADMIN | Administratif Siège |  
+20 | R&D | Recherche & Dév. | Isoler strictement 3
+30 | COMMERCE | Commerciaux |  
+50 | DMZ_WEB | Web Vitrine | Public
+60 | DMZ_ECOMM | E-commerce (PCI-DSS) | Isolé du Web Vitrine 
+70 | GUEST | Wi-Fi Invités | Accès Internet direct uniquement 
+99 | MNGT | Management IT | Administration réseau
+100 | SECU | Vidéosurveillance/Alarme |  
+300 | SERVERS | Datacenter Interne | AD, DNS, Fichiers, ERP
+
+
 
 #### 3.1.3 Accès et filtrage
 
