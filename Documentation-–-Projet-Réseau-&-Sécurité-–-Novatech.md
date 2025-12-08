@@ -61,20 +61,30 @@ Indiquer ce qui est inclus et exclu selon l’énoncé.
 
 *(Insérer diagramme)*
 
+
+ID / Nom | Adresse Réseau | Masque | Description / Usage
+-- | -- | -- | --
+VPN_S2S | 10.255.0.0 | /30 | Liaison Siège <-> Atelier. Tunnel IPsec permanent pour relier les deux bâtiments.
+VPN_USERS | 10.255.10.0 | /24 | Commerciaux Nomades. Pool d'adresses pour les clients VPN SSL.
+WAN_SIEGE | (Public IP) | /xx | IP Publique fournie par le FAI (Fibre) au Siège.
+WAN_ATELIER | (Public IP) | /xx | IP Publique fournie par le FAI (xDSL) à l'Atelier.
+
+
+
 #### 3.1.2 VLAN du siège
 
 
-ID VLAN | Nom | Description | Justification
--- | -- | -- | --
-10 | ADMIN | Administratif Siège |  
-20 | R&D | Recherche & Dév. | Isoler strictement 3
-30 | COMMERCE | Commerciaux |  
-50 | DMZ_WEB | Web Vitrine | Public
-60 | DMZ_ECOMM | E-commerce (PCI-DSS) | Isolé du Web Vitrine 
-70 | GUEST | Wi-Fi Invités | Accès Internet direct uniquement 
-99 | MNGT | Management IT | Administration réseau
-100 | SECU | Vidéosurveillance/Alarme |  
-300 | SERVERS | Datacenter Interne | AD, DNS, Fichiers, ERP
+VLAN | Nom | Usage | Sous-réseau | Justification
+-- | -- | -- | -- | --
+10 | ADMIN | Administratif Siège |  10.10.10.0/24 |
+20 | R&D | Recherche & Dév. |10.10.20.0/24 | Isoler strictement 3
+30 | COMMERCE | Commerciaux |  10.10.30.0/24 |
+50 | DMZ_WEB | Web Vitrine | 10.10.50.0/24 |Public 
+60 | DMZ_ECOMM | E-commerce (PCI-DSS) | 10.10.60.0/24 |Isolé du Web Vitrine 
+70 | GUEST | Wi-Fi Invités | 10.10.70.0/24 |Accès Internet direct uniquement 
+99 | MNGT | Management IT |10.10.99.0/24 | Administration réseau
+100 | SECU | Vidéosurveillance/Alarme |  10.10.100.0/24 |
+300 | SERVERS | Datacenter Interne | 10.10.300.0/24 |AD, DNS, Fichiers, ERP
 
 
 
@@ -91,7 +101,15 @@ Décrire les flux autorisés et interdits.
 #### 3.2.2 VLAN du site Production
 
 | VLAN | Nom | Usage | Sous-réseau | Justification |
-| ---- | --- | ----- | ----------- | ------------- |
+-- | -- | -- | -- | --
+10 | ADMIN | Administratifs locaux & Logistique2. Identique au siège. | 10.20.10.0/24 | 
+20 | R&D | Recherche & Dév (Partie Atelier). Doit accéder aux mêmes ressources sécurisées que la R&D du siège. | 10.20.20.0/24 | Isolement Strict.
+40 | PRODUCTION | Chaîne d'assemblage informatisée. Souvent des automates qui ne doivent pas aller sur Internet. | 10.20.40.0/24 |
+45 | INDUSTRIAL | Stocks et logistique | 10.20.45.0/24 |
+99 | MNGT/IT | Équipe IT locale. Gestion des switchs et bornes Wi-Fi. | 10.20.99.0/24 |
+100 | SECURITY | Caméras & Alarmes. | 10.20.100.0/24
+
+
 
 #### 3.2.3 Contraintes spécifiques
 
