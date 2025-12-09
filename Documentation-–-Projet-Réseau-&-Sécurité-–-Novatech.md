@@ -175,19 +175,114 @@ Expliquer les choix techniques.
 
 ### 5.1 Flux internes
 
-Exemple : LAN ↔ AD, R&D ↔ machines de test, ERP ↔ utilisateurs.
+#### 5.1.1 Utilisateurs du siège ↔ AD / DNS interne
+
+| ID  | Source (VLAN / zone)                                   | Destination (VLAN / zone)                         | Services / Ports           | Routage / Équipements         | Description                                                         |
+|-----|---------------------------------------------------------|---------------------------------------------------|-----------------------------|--------------------------------|---------------------------------------------------------------------|
+| FI1 | VLAN_ADMIN, VLAN_COM, VLAN_RND, VLAN_IT (10.10.x.0/16) | AD / DNS interne – VLAN_SRV_INT (192.168.14.0/24) | AD/DNS (53, 88, 389, 445…) | Routage L3 via CSW-01 / CSW-02 | Authentification AD et résolution DNS interne pour tous les users. |
+
+#### 5.1.2 Utilisateurs ↔ ERP
+
+| ID  | Source (VLAN / zone)                        | Destination (VLAN / zone)                          | Services / Ports | Routage / Équipements         | Description                                                         |
+|-----|----------------------------------------------|-----------------------------------------------------|------------------|--------------------------------|---------------------------------------------------------------------|
+| FI2 | VLAN_ADMIN, VLAN_COM, VLAN_IT (10.10.x.0/16) | ERP – VLAN_SRV_INT (192.168.14.0/24)               | HTTPS (443)      | Routage L3 via CSW-01 / CSW-02 | Accès ERP pour Admin, Commerce et IT (maintenance).                 |
+
+#### 5.1.3 Utilisateurs ↔ CRM
+
+| ID  | Source (VLAN / zone)                        | Destination (VLAN / zone)                          | Services / Ports | Routage / Équipements         | Description                                                         |
+|-----|----------------------------------------------|-----------------------------------------------------|------------------|--------------------------------|---------------------------------------------------------------------|
+| FI3 | VLAN_ADMIN, VLAN_COM, VLAN_IT (10.10.x.0/16) | CRM – VLAN_SRV_INT (192.168.14.0/24)               | HTTPS (443)      | Routage L3 via CSW-01 / CSW-02 | Accès CRM pour Commerce, Admin et IT.                              |
+
+#### 5.1.4 R&D ↔ Machines de test (DC interne)
+
+| ID  | Source (VLAN / zone)                     | Destination (VLAN / zone)                         | Services / Ports         | Routage / Équipements         | Description                                                          |
+|-----|-------------------------------------------|----------------------------------------------------|---------------------------|--------------------------------|----------------------------------------------------------------------|
+| FI4 | VLAN_RND (10.10.x.0/24 – siège R&D)       | VMs de test – VLAN_RND_INT (192.168.15.0/24)      | HTTP, SSH, RDP, etc.     | Routage L3 via CSW-01 / CSW-02 | Accès R&D à leurs machines de test hébergées dans le DC interne.    |
+
+#### 5.1.5 IT ↔ Jump-INT (bastion interne)
+
+| ID  | Source (VLAN / zone)                    | Destination (VLAN / zone)                            | Services / Ports    | Routage / Équipements         | Description                                                               |
+|-----|------------------------------------------|--------------------------------------------------------|----------------------|--------------------------------|---------------------------------------------------------------------------|
+| FI5 | VLAN_IT (10.10.x.0/24 – postes IT)       | Jump-INT – VLAN_ADM_INT (192.168.16.0/24 – DC interne) | RDP (3389), SSH (22) | Routage L3 via CSW-01 / CSW-02 | Accès admin interne via Jump-INT ; aucun accès direct aux VLAN MGT_INT. |
 
 ### 5.2 Flux DMZ
 
-Exemple: Internet → Web / E-commerce.
+#### 5.2.1 Internet → Web (via reverse proxy)
+
+| ID  | Source         | Destination (VLAN / zone)                      | Services / Ports  | Routage / Équipements                          | Description                                        |
+|-----|-----------------|------------------------------------------------|--------------------|-------------------------------------------------|----------------------------------------------------|
+| FD1 | Internet (any) | Reverse proxy – VLAN_WEB_DMZ (192.168.24.x)    | HTTP/HTTPS (80/443)| RT-01 → FW_LAN → FW_DMZ → SW_DMZ               | Accès public au site vitrine via reverse proxy.    |
+
+#### 5.2.2 Internet → E-commerce (via reverse proxy)
+
+| ID  | Source         | Destination (VLAN / zone)                      | Services / Ports | Routage / Équipements                          | Description                                                                 |
+|-----|-----------------|------------------------------------------------|-------------------|-------------------------------------------------|-----------------------------------------------------------------------------|
+| FD2 | Internet (any) | Serveur e-commerce – VLAN_ECO_DMZ (192.168.26.x) | HTTPS (443)       | RT-01 → FW_LAN → FW_DMZ → SW_DMZ → Reverse proxy | Accès e-commerce via reverse proxy ; aucun accès direct au VLAN_ECO_DMZ.   |
+
+#### 5.2.3 Reverse proxy → Web vitrine
+
+| ID  | Source                                     | Destination                              | Services / Ports | Routage / Équipements | Description                             |
+|-----|---------------------------------------------|-------------------------------------------|------------------|------------------------|-----------------------------------------|
+| FD3 | Reverse proxy – VLAN_WEB_DMZ (192.168.24.x) | Web vitrine – VLAN_WEB_DMZ (192.168.24.x) | HTTP/HTTPS       | Intra-SW_DMZ           | Routage interne HTTP/HTTPS vers le web. |
+
+#### 5.2.4 Reverse proxy → E-commerce (HTTPS only, PCI-DSS)
+
+| ID  | Source                                     | Destination                                 | Services / Ports | Routage / Équipements                | Description                                                       |
+|-----|---------------------------------------------|----------------------------------------------|------------------|---------------------------------------|-------------------------------------------------------------------|
+| FD4 | Reverse proxy – VLAN_WEB_DMZ (192.168.24.x) | E-commerce – VLAN_ECO_DMZ (192.168.26.x)     | HTTPS (443 only) | SW_DMZ → FW_DMZ → SW_DMZ             | Flux interne DMZ chiffré, conforme PCI-DSS, filtré par FW_DMZ.    |
+
+#### 5.2.5 Internet → DNS Public
+
+| ID  | Source                    | Destination                                 | Services / Ports | Routage / Équipements              | Description                                      |
+|-----|----------------------------|----------------------------------------------|------------------|-------------------------------------|--------------------------------------------------|
+| FD5 | Résolveurs Internet (any) | DNS public – VLAN_DNS_DMZ (192.168.25.0/24) | DNS (53 TCP/UDP) | RT-01 → FW_LAN → FW_DMZ → SW_DMZ   | Résolution DNS externe pour le domaine public.   |
+
+#### 5.2.6 Mail gateway DMZ → Internet
+
+| ID  | Source                                     | Destination                      | Services / Ports      | Routage / Équipements                                | Description                                                  |
+|-----|---------------------------------------------|----------------------------------|------------------------|---------------------------------------------------------|--------------------------------------------------------------|
+| FD6 | Mail gateway – VLAN_DNS_DMZ (192.168.25.x) | Serveurs SMTP sur Internet       | SMTP/SMTPS (25, 465…) | SW_DMZ → FW_DMZ → FW_LAN → RT-01                      | Envoi des mails sortants via fournisseur externe (Proton).  |
+
+#### 5.2.7 Utilisateurs internes (sauf R&D) → DMZ Web/E-commerce
+
+| ID  | Source (VLAN users)                                 | Destination                         | Services / Ports | Routage / Équipements                               | Description                                                                               |
+|-----|------------------------------------------------------|--------------------------------------|------------------|----------------------------------------------------|-------------------------------------------------------------------------------------------|
+| FD7 | VLAN_ADMIN, VLAN_COM, VLAN_IT (10.10.x)              | Reverse proxy – VLAN_WEB_DMZ (192.168.24.x) | HTTP/HTTPS       | CSW-01 → CSW-03 → FW_LAN → FW_DMZ → SW_DMZ          | Les utilisateurs internes (sauf R&D) accèdent au site Web et e-commerce via reverse proxy. |
+
+#### 5.2.8 Jump-DMZ → Management DMZ (via FW_DMZ)
+
+| ID  | Source                                      | Destination                                    | Services / Ports         | Routage / Équipements               | Description                                                                                  |
+|-----|----------------------------------------------|-------------------------------------------------|---------------------------|--------------------------------------|----------------------------------------------------------------------------------------------|
+| FD8 | Jump-DMZ – VLAN_ADM_DMZ (192.168.27.0/24)   | Cluster/VMs DMZ – VLAN_MGT_DMZ (192.168.20.x) | Admin (HTTPS 8006, SSH…) | SW_DMZ → FW_DMZ → SW_DMZ            | Toute admin de la DMZ passe via Jump-DMZ et FW_DMZ. Aucun poste LAN n’accède à MGT_DMZ.     |
 
 ### 5.3 Flux inter-sites
 
-Exemple: Tunnel IPSec site-to-site.
+#### 5.3.1 Tunnel IPSec site-to-site
+
+| ID  | Source (site production)  | Destination (siège)                 | Services / Ports | Routage / Équipements            | Description                                           |
+|-----|----------------------------|--------------------------------------|------------------|-----------------------------------|-------------------------------------------------------|
+| FS1 | 10.20.0.0/16               | 10.10.0.0/16 + 192.168.x.0/24 (DC)   | IP (tunnel IPSec)| RT-Prod ↔ RT-01 (tunnel IPSec)    | Chiffrement des communications inter-sites.           |
+
+#### 5.3.2 Utilisateurs production ↔ DC interne
+
+| ID  | Source (site production)       | Destination (DC interne)                     | Services / Ports                 | Routage / Équipements                        | Description                                                         |
+|-----|--------------------------------|----------------------------------------------|----------------------------------|-----------------------------------------------|---------------------------------------------------------------------|
+| FS2 | VLANs Production (10.20.x.0/16)| AD / ERP / CRM – VLAN_SRV_INT (192.168.14.x) | AD/DNS, HTTPS (443), etc.        | Prod LAN → RT-Prod → Tunnel IPSec → RT-01 → CSW-01/02 | Utilisateurs du site prod accèdent aux services DC via tunnel IPSec. |
 
 ### 5.4 Flux nomades
 
-Exemple: VPN SSL → LAN interne.
+#### 5.4.1 VPN SSL nomades → ERP/CRM
+
+| ID  | Source (VPN)                  | Destination (DC interne)                     | Services / Ports | Routage / Équipements                                     | Description                                                               |
+|-----|--------------------------------|----------------------------------------------|------------------|------------------------------------------------------------|---------------------------------------------------------------------------|
+| FN1 | Pool VPN_SSL (ex. 10.99.0.0/24)| ERP/CRM – VLAN_SRV_INT (192.168.14.x)       | HTTPS (443)      | Internet → RT-01 → FW_LAN → CSW-03 → CSW-01/02 → DC interne | Les utilisateurs nomades accèdent à ERP/CRM via VPN SSL.                  |
+
+#### 5.4.2 VPN SSL nomades → AD/DNS (optionnel)
+
+| ID  | Source (VPN)                  | Destination (DC interne)                         | Services / Ports      | Routage / Équipements                                     | Description                                                                  |
+|-----|--------------------------------|--------------------------------------------------|-----------------------|------------------------------------------------------------|------------------------------------------------------------------------------|
+| FN2 | Pool VPN_SSL (10.99.0.0/24)    | AD/DNS – VLAN_SRV_INT (192.168.14.0/24)         | AD/DNS (53, 88, etc.) | Internet → RT-01 → FW_LAN → CSW-03 → CSW-01/02 → DC interne | Permet l’authentification AD/DNS interne depuis un laptop en VPN. (Option.) |
+
 
 *(Insérer diagrammes et tables de flux)*
 
