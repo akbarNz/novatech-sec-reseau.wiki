@@ -127,18 +127,150 @@ Expliquer les particularités du réseau industriel / ateliers.
 
 #### 4.1.2 Segmentation logique
 
-| VLAN | Nom | Usage | Sous-réseau | Commentaires |
-| ---- | --- | ----- | ----------- | ------------ |
+##### Zone INTERNE – VLANs
 
-#### 4.1.3 Services hébergés
+| Zone   | VLAN ID | Nom VLAN       | Sous-réseau          | Usage principal                                     |
+|--------|---------|----------------|-----------------------|------------------------------------------------------|
+| Interne | 10      | VLAN_MGT_INT   | 192.168.10.0/24       | Management des hyperviseurs internes (Proxmox MGT). |
+| Interne | 11      | VLAN_CLS_INT   | 192.168.11.0/24       | Réseau corosync / cluster Proxmox interne.          |
+| Interne | 12      | VLAN_STO_INT   | 192.168.12.0/24       | Stockage (NFS/iSCSI) vers SAN interne.              |
+| Interne | 13      | VLAN_BCK_INT   | 192.168.13.0/24       | Trafic de backup vers NAS interne.                  |
+| Interne | 14      | VLAN_SRV_INT   | 192.168.14.0/24       | Services internes : AD, DNS, ERP, CRM, supervision. |
+| Interne | 15      | VLAN_RND_INT   | 192.168.15.0/24       | Machines de test / environnement R&D interne.       |
+| Interne | 16      | VLAN_ADM_INT   | 192.168.16.0/24       | Accès Jump-INT pour administration interne.         |
 
-* Cluster Proxmox
-* AD / DNS / DHCP interne
-* Serveurs applicatifs (ERP, CRM)
-* DMZ : Web, E-commerce, DNS public, Mail, Proxy
-* Supervision
-* Backup / NAS
-* R&D si applicable
+##### Zone DMZ – VLANs
+
+| Zone | VLAN ID | Nom VLAN        | Sous-réseau          | Usage principal                                              |
+|------|---------|------------------|-----------------------|----------------------------------------------------------------|
+| DMZ  | 20      | VLAN_MGT_DMZ     | 192.168.20.0/24       | Management des hyperviseurs et VMs de la DMZ.                 |
+| DMZ  | 21      | VLAN_CLS_DMZ     | 192.168.21.0/24       | Réseau cluster/corosync pour hyperviseurs DMZ.                |
+| DMZ  | 22      | VLAN_STO_DMZ     | 192.168.22.0/24       | Stockage (NFS/iSCSI) DMZ → SAN DMZ.                           |
+| DMZ  | 23      | VLAN_BCK_DMZ     | 192.168.23.0/24       | Backups DMZ vers NAS dédié.                                   |
+| DMZ  | 24      | VLAN_WEB_DMZ     | 192.168.24.0/24       | Reverse proxy et serveur Web vitrine.                         |
+| DMZ  | 25      | VLAN_DNS_DMZ     | 192.168.25.0/24       | DNS public, mail gateway / relay.                             |
+| DMZ  | 26      | VLAN_ECO_DMZ     | 192.168.26.0/24       | Serveur E-commerce (zone PCI-DSS isolée).                     |
+| DMZ  | 27      | VLAN_ADM_DMZ     | 192.168.27.0/24       | Accès Jump-DMZ pour administration des services DMZ.          |
+
+
+### 4.1.3 Services hébergés
+
+La Datacenter héberge l’ensemble des services critiques de l’entreprise.
+Ils sont répartis entre **deux clusters Proxmox** : un **cluster interne** (services internes) et un **cluster DMZ** (services exposés).
+
+---
+
+#### 4.1.3.1 Cluster Proxmox
+
+#### **Cluster interne**
+
+* **Hyperviseurs :** Hyp-INT-01, Hyp-INT-02
+* **VLAN utilisés :**
+
+  * VLAN_MGT_INT (gestion Proxmox),
+  * VLAN_CLS_INT (corosync),
+  * VLAN_STO_INT (stockage),
+  * VLAN_BCK_INT (backup),
+  * VLAN_SRV_INT (services internes).
+* **Rôle :** héberge les services critiques internes : AD, DNS interne, ERP, CRM, supervision, R&D.
+* **Contrainte :** aucun service exposé à Internet.
+
+#### **Cluster DMZ**
+
+* **Hyperviseurs :** Hyp-DMZ-01, Hyp-DMZ-02
+* **VLAN utilisés :**
+
+  * VLAN_MGT_DMZ, VLAN_CLS_DMZ, VLAN_STO_DMZ, VLAN_BCK_DMZ,
+  * VLAN_WEB_DMZ, VLAN_ECO_DMZ, VLAN_DNS_DMZ.
+* **Rôle :** héberge les services exposés au public (reverse proxy, Web, E-commerce, DNS public, mail).
+* **Contrainte :** administration uniquement via Jump-DMZ + FW_DMZ.
+
+---
+
+##### 4.1.3.2 AD / DNS / DHCP interne
+
+* **Localisation :** cluster interne (VLAN_SRV_INT – 192.168.14.0/24).
+* **Rôle AD :** authentification des utilisateurs, politiques GPO, gestion des comptes.
+* **Rôle DNS interne :** résolution interne du domaine, nécessaires aux services ERP/CRM, au cluster, aux postes LAN.
+* **Rôle DHCP interne :** distribution des adresses IP pour les VLAN du siège.
+* **Contrainte :** non accessible depuis Internet, flux limités aux VLAN users + VPN nomades.
+
+---
+
+##### 4.1.3.3 Serveurs applicatifs (ERP, CRM)
+
+* **Localisation :** cluster interne, VLAN_SRV_INT.
+* **Accès autorisés :** VLAN_ADMIN, VLAN_COM, VLAN_IT, VPN SSL.
+* **Protocoles :** HTTPS (443).
+* **Rôle ERP :** gestion commandes, facturation, reporting administratif et commercial.
+* **Rôle CRM :** gestion du pipeline commercial, clients, contacts.
+* **Contrainte :** aucun flux direct depuis DMZ ; accessible uniquement via LAN / VPN.
+
+---
+
+#### 4.1.3.4 DMZ : Web, E-commerce, DNS public, Mail, Proxy
+
+##### **Reverse proxy (VLAN_WEB_DMZ)**
+
+* Point d’entrée unique pour tous les services Web.
+* Gère HTTPS, redirections, filtrage basique, offload TLS.
+* Intermédiaire obligatoire vers E-commerce (HTTPS only).
+
+##### **Serveur Web vitrine (VLAN_WEB_DMZ)**
+
+* Héberge le site vitrine institutionnel.
+* Non critique mais exposé.
+
+##### **Serveur E-commerce (VLAN_ECO_DMZ, PCI-DSS)**
+
+* Zone isolée dédiée au site marchand.
+* Aucun accès direct depuis Internet, uniquement via reverse proxy.
+* Flux chiffré end-to-end (443) reverse proxy → backend.
+
+##### **DNS public (VLAN_DNS_DMZ)**
+
+* Sert les enregistrements publics du domaine (A, MX, CNAME).
+* Accessible depuis Internet en DNS 53 TCP/UDP.
+
+##### **Mail gateway / Relay (VLAN_DNS_DMZ)**
+
+* Assure relais SMTP sortant (vers Proton Mail ou autre fournisseur).
+* Reçoit les connexions mail entrantes si nécessaire.
+
+---
+
+##### 4.1.3.5 Supervision
+
+* **Localisation :** cluster interne (VLAN_SRV_INT).
+* **Rôle :** monitoring des hyperviseurs, VMs internes, services ERP/CRM, réseau (ICMP, HTTP, SNMP).
+* **Accès :** réservé au VLAN_IT et Jump-INT.
+* **Type :** solution type Zabbix / Centreon.
+
+---
+
+##### 4.1.3.6 Backup / SAN
+
+* **Localisation :** SAN interne + SAN DMZ
+
+  * VLAN_STO_INT / VLAN_STO_DMZ (stockage primaire)
+  * VLAN_BCK_INT / VLAN_BCK_DMZ (backup dédié)
+* **Rôle :**
+
+  * Stockage des VMs (NFS/iSCSI).
+  * Réplication Proxmox interne et DMZ.
+  * Sauvegardes quotidiennes via Proxmox Backup Server (PBS).
+* **Contrainte :** séparation stricte Stockage / Backup pour éviter une compromission complète.
+
+---
+
+##### 4.1.3.7 R&D 
+
+* **Localisation :** VLAN_RND_INT (192.168.15.0/24).
+* **Rôle :** machines de test, sandbox, environnements QA.
+* **Accès :** VLAN_RND uniquement + Jump-INT pour l’administration.
+* **Contrainte :** aucun accès DMZ, aucun accès ERP/CRM, isolation stricte du LAN.
+
+---
 
 #### 4.1.4 Justification de l’architecture logique
 
