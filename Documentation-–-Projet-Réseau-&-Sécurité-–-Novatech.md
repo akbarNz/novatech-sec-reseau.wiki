@@ -274,7 +274,123 @@ Ils sont répartis entre **deux clusters Proxmox** : un **cluster interne** (ser
 
 #### 4.1.4 Justification de l’architecture logique
 
-Expliquer les choix techniques.
+L’architecture logique de la Datacenter a été conçue pour répondre simultanément aux besoins de sécurité, disponibilité, performance et conformité réglementaire. Les principes suivants structurent l’ensemble des choix techniques.
+
+---
+
+#### 1. Sécurité par segmentation
+
+La Datacenter est divisée en deux zones principales : **Interne** et **DMZ**, chacune avec ses propres VLAN, stratégies d’accès et niveaux d’exposition.
+
+* La **DMZ** héberge les services exposés à Internet (Web, E-commerce, DNS public, Mail, Reverse Proxy).
+* La **zone interne** héberge les services critiques (AD, DNS interne, ERP, CRM, supervision, R&D).
+
+Cette segmentation limite la surface d’attaque :
+une compromission des services exposés dans la DMZ ne permet pas un accès direct aux services internes.
+
+Les segments sensibles (Management, Stockage, Backup) sont isolés dans des VLAN dédiés, accessibles uniquement depuis des jump servers.
+
+---
+
+#### 2. Conformité PCI-DSS pour l’E-commerce
+
+La plateforme E-commerce est isolée dans un VLAN spécifique (VLAN_ECO_DMZ), distinct du reste de la DMZ, pour respecter les principes de **Cardholder Data Environment (CDE)**.
+
+Les exigences PCI-DSS se traduisent par :
+
+* Flux entrants obligatoirement terminés sur un **reverse proxy**.
+* Flux reverse proxy → E-commerce limités au **HTTPS only (443)**.
+* Aucun accès direct LAN → E-commerce.
+* Administration via **Jump-DMZ**, filtrée par FW_DMZ.
+* Stockage et backups séparés des autres environnements.
+
+Cette approche réduit fortement les risques liés à l’exposition publique.
+
+---
+
+#### 3. Haute disponibilité des services critiques
+
+La Datacenter repose sur **deux clusters Proxmox distincts** :
+
+* **Cluster interne** : services AD, ERP, CRM, supervision, R&D.
+* **Cluster DMZ** : reverse proxy, Web, E-commerce, DNS public, mail.
+
+Chaque cluster dispose d’interconnexions dédiées pour :
+
+* **corosync** (réseau de cluster),
+* **stockage SAN** (NFS/iSCSI),
+* **réseau de backup**,
+* **réseau de management**.
+
+La séparation des réseaux permet :
+
+* d’éviter la congestion (corosync très sensible à la latence),
+* de maintenir des performances stables,
+* de permettre la migration live des VMs.
+
+---
+
+#### 4. Administration sécurisée via bastions
+
+L’administration des hyperviseurs, VMs et équipements réseau passe **obligatoirement** par des jump servers dédiés :
+
+* **Jump-INT** pour la zone interne,
+* **Jump-DMZ** pour la DMZ.
+
+Ces jump servers sont isolés dans des VLAN d’administration (VLAN_ADM_INT / VLAN_ADM_DMZ), accessibles uniquement par l’équipe IT.
+
+Avantages :
+
+* Aucun poste utilisateur ou VLAN interne ne peut atteindre les réseaux de management.
+* Les flux d’administration sont filtrés par les firewalls.
+* Journalisation centralisée des connexions administratives.
+
+---
+
+#### 5. Optimisation des flux internes
+
+Le trafic interne (LAN ↔ DC interne) ne traverse pas FW_LAN :
+il est géré directement par les **switches L3 (CSW-01/02/03)**.
+
+Cette approche réduit :
+
+* la latence pour AD/DNS/ERP/CRM,
+* la charge inutile sur les firewalls,
+* le risque de goulot d’étranglement.
+
+Seuls les flux nécessitant une inspection passent par les firewalls :
+
+* Internet ↔ DMZ,
+* LAN ↔ DMZ,
+* Administration DMZ.
+
+---
+
+#### 6. Cloisonnement strict des environnements
+
+Chaque environnement est isolé pour éviter les interférences ou compromissions latérales :
+
+* **R&D** : VLAN séparé dans le LAN, VLAN séparé dans le DC (VLAN_RND_INT), aucun accès aux services critiques.
+* **E-commerce** : VLAN PCI-DSS distinct, pas de mélange avec Web vitrine.
+* **Stockage / Backup** : séparés pour éviter qu’un ransomware touche les snapshots ou les SAN.
+* **Management** : VLAN exclusifs pour les hyperviseurs et la supervision.
+
+Cette séparation rend l’architecture résiliente et maintenable.
+
+---
+
+#### 7. Cohérence globale avec les contraintes PME
+
+L’architecture reste adaptée à une PME :
+
+* Deux clusters à deux hyperviseurs chacun : coût maîtrisé.
+* SAN mutualisé par zone : simplicité et performance suffisante.
+* VLANs clairement séparés mais nombre raisonnable.
+* Administration centralisée via deux bastions plutôt qu’une solution complexe type PAM.
+
+L’ensemble assure l’équilibre entre sécurité, performance et budget PME.
+
+---
 
 ### 4.2 Topologie physique du datacenter
 
