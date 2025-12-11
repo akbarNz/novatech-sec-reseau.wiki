@@ -123,7 +123,7 @@ Expliquer les particularités du réseau industriel / ateliers.
 
 #### 4.1.1 Schéma logique du DC
 
-*(Insérer diagramme)*
+voir fichier pdf topo_logique_dc.pdf
 
 #### 4.1.2 Segmentation logique
 
@@ -394,28 +394,156 @@ L’ensemble assure l’équilibre entre sécurité, performance et budget PME.
 
 ### 4.2 Topologie physique du datacenter
 
+La topologie physique du Datacenter est organisée en trois racks principaux :
+
+- **Rack zone INTERNE** : héberge le cluster interne (services AD/ERP/CRM/R&D).
+- **Rack zone COEUR** : héberge les commutateurs de cœur (CSW-01/02/03) et FW_LAN.
+- **Rack zone DMZ** : héberge le cluster DMZ (Web, E-commerce, DNS public, Mail) et FW_DMZ.
+
+Chaque zone dispose de ses propres commutateurs de type Top-of-Rack (ToR), avec une double attache des hyperviseurs et des baies de stockage pour assurer une haute disponibilité.
+
 #### 4.2.1 Schéma physique
 
-*(Insérer diagramme)*
+Voir fichier topo_physique_dc.pdf
 
-#### 4.2.2 Équipements du DC
+#### 4.2.1 Rack zone INTERNE
 
-| Équipement | Rôle | Caractéristiques | Emplacement |
-| ---------- | ---- | ---------------- | ----------- |
+**Équipements principaux :**
 
-#### 4.2.3 Connexions et câblage
+- SW-INT-A, SW-INT-B : commutateurs ToR de la zone interne.
+- Hyp-INT-01, Hyp-INT-02 : hyperviseurs du cluster Proxmox interne.
+- SAN-INT : baie de stockage / sauvegarde interne.
+- Jump-INT : bastion d’administration interne.
 
-* Hyperviseurs → Switch ToR
-* NAS → Switch ToR
-* Switches → Firewall DMZ / Firewall LAN
-* Agrégation de liens (LACP)
-* Redondance
+**Câblage :**
 
-#### 4.2.4 Disponibilité et résilience
+- Chaque hyperviseur (Hyp-INT-01/02) dispose de **2 interfaces réseau**, reliées à :
+  - SW-INT-A
+  - SW-INT-B
 
-* Réplication entre datacenters
-* Haute disponibilité Proxmox
-* Backup séparé
+  Ces deux liens forment un **bond LACP** unique qui transporte tous les VLAN internes du cluster  
+  (MGT_INT, CLS_INT, STO_INT, BCK_INT, SRV_INT, RND_INT).
+
+- Le SAN-INT est relié en **redondance** aux deux ToR :
+  - NIC1 → SW-INT-A
+  - NIC2 → SW-INT-B  
+  en **trunk** avec les VLAN **STO_INT** et **BCK_INT**.
+
+- Jump-INT est relié en **access** au VLAN **ADM_INT** sur SW-INT-A.  
+  Ce serveur sert de point d’entrée unique pour l’administration de la zone interne.
+
+- Les deux switches SW-INT-A et SW-INT-B sont reliés au cœur LAN (CSW-02) via des **trunks uplink** transportant au minimum les VLAN :
+  - SRV_INT (services internes AD/ERP/CRM),
+  - RND_INT (R&D),
+  - ADM_INT (administration).
+
+#### Liaisons physiques – Zone INTERNE
+
+| Équipement A | Port A | → | Équipement B | Port B | Type   | VLANs transportés                 |
+|--------------|--------|---|--------------|--------|--------|-----------------------------------|
+| Hyp-INT-01   | NIC1   | → | SW-INT-A     | G0/1   | LACP   | Tous VLAN INT (MGT/CLS/STO/BCK/SRV/RND) |
+| Hyp-INT-01   | NIC2   | → | SW-INT-B     | G0/1   | LACP   | Tous VLAN INT                     |
+| Hyp-INT-02   | NIC1   | → | SW-INT-A     | G0/2   | LACP   | Tous VLAN INT                     |
+| Hyp-INT-02   | NIC2   | → | SW-INT-B     | G0/2   | LACP   | Tous VLAN INT                     |
+| SAN-INT      | NIC1   | → | SW-INT-A     | G0/3   | Trunk  | STO_INT, BCK_INT                  |
+| SAN-INT      | NIC2   | → | SW-INT-B     | G0/3   | Trunk  | STO_INT, BCK_INT                  |
+| Jump-INT     | NIC1   | → | SW-INT-A     | G1/4   | Access | VLAN_ADM_INT                      |
+| SW-INT-A     | G0/4   | → | CSW-02       | G1/1   | Trunk  | SRV_INT, RND_INT, ADM_INT         |
+| SW-INT-B     | G0/4   | → | CSW-02       | G1/2   | Trunk  | SRV_INT, RND_INT, ADM_INT         |
+
+
+#### 4.2.2 Rack zone COEUR
+
+Le rack central regroupe les équipements de cœur de réseau du siège :
+
+- CSW-01, CSW-02, CSW-03 : commutateurs L3 de distribution / cœur.
+- FW_LAN : pare-feu entre le LAN interne et Internet.
+- Connexion vers RT-01 (routeur FAI).
+
+Les uplinks provenant des racks INTERNE et DMZ arrivent sur CSW-02 et FW_LAN, ce qui permet :
+- le routage inter-VLAN côté LAN,
+- le filtrage entre LAN et DMZ,
+- l’accès à Internet via RT-01.
+
+#### Liaisons physiques – Zone COEUR
+
+| Équipement A | Port A | → | Équipement B | Port B | Type  | VLANs transportés          |
+|--------------|--------|---|--------------|--------|-------|----------------------------|
+| FW_LAN       | IF-2   | → | RT-01        | G0/1   | Trunk | Vers WAN / Internet        |
+| FW_LAN       | IF-1   | → | CSW-03       | G1/1   | Trunk | Vers LAN interne           |
+| FW_LAN       | IF-3   | → | FW_DMZ       | IF-3   | Trunk | Vers DMZ                   |   
+| CSW-03       | G0/1   | → | CSW-02       | G0/3   | Trunk+LACP | Interconnexion cœur LAN    |
+| CSW-03       | G0/2   | → | CSW-02       | G0/4   | Trunk+LACP | Interconnexion cœur LAN    |
+| CSW-03       | G0/3   | → | CSW-01       | G0/3   | Trunk+LACP | Interconnexion cœur LAN    |
+| CSW-03       | G0/4   | → | CSW-01       | G0/4   | Trunk+LACP | Interconnexion cœur LAN    |
+| CSW-01       | G0/1   | → | CSW-02       | G0/1   | Trunk+LACP | Distribution / accès LAN   |
+| CSW-01       | G0/2   | → | CSW-02       | G0/2   | Trunk+LACP | Distribution / accès LAN   |
+
+
+#### 4.2.3 Rack zone DMZ
+
+**Équipements principaux :**
+
+- SW-DMZ-A, SW-DMZ-B : commutateurs ToR de la DMZ.
+- Hyp-DMZ-01, Hyp-DMZ-02 : hyperviseurs du cluster Proxmox DMZ.
+- SAN-DMZ : baie de stockage DMZ (données Web/E-commerce, etc.).
+- Jump-DMZ : bastion d’administration DMZ.
+- FW_DMZ : pare-feu entre le LAN (FW_LAN / cœur) et la zone DMZ.
+
+**Câblage :**
+
+- Chaque hyperviseur DMZ (Hyp-DMZ-01/02) est relié aux deux switches SW-DMZ-A/B :
+  - NIC1 → SW-DMZ-A
+  - NIC2 → SW-DMZ-B
+
+  Ces liens forment un **bond LACP** unique transportant les VLAN :
+  - MGT_DMZ, CLS_DMZ, STO_DMZ, BCK_DMZ,
+  - WEB_DMZ, ECO_DMZ, DNS_DMZ, ADM_DMZ.
+
+- Le SAN-DMZ est relié en **trunk redondant** à SW-DMZ-A et SW-DMZ-B avec les VLAN **STO_DMZ** et **BCK_DMZ**.
+
+- Jump-DMZ est relié en **access** au VLAN **ADM_DMZ** sur SW-DMZ-A.  
+  Toute administration des services DMZ se fait via ce bastion.
+
+- FW_DMZ dispose de **deux interfaces connectées aux ToR DMZ** :
+  - IF-1 → SW-DMZ-A (trunk WEB/ECO/DNS/ADM)
+  - IF-2 → SW-DMZ-B (trunk WEB/ECO/DNS/ADM)
+
+  Ces liens transportent les VLAN des services DMZ exposés.
+
+- Une troisième interface IF-3 de FW_DMZ est reliée à **FW_LAN**, ce qui permet de chaîner :
+  - LAN → FW_LAN → FW_DMZ → DMZ.
+
+#### 4.2.4 Redondance et haute disponibilité
+
+La topologie physique du Datacenter est conçue pour tolérer la panne d’un équipement ToR ou d’un lien unique :
+
+- Chaque hyperviseur (interne et DMZ) est relié à **deux switches ToR** via un bond LACP.  
+  La perte d’un switch ou d’un lien ne coupe pas l’accès aux VMs.
+
+- Les baies SAN (INT et DMZ) sont également multi-homées sur les deux ToR de leur zone.
+
+- FW_DMZ est connecté à **deux switches DMZ** (SW-DMZ-A/B), ce qui permet de maintenir les flux Internet ↔ DMZ même en cas de panne d’un des ToR.
+
+- Les ToR internes sont tous deux reliés au cœur LAN (CSW-02) par des uplinks redondants.
+
+En résumé, une panne isolée d’un switch ToR ou d’un lien ne doit pas interrompre les services critiques du Datacenter ; elle ne fait que réduire la capacité disponible.
+
+#### Liaisons physiques – Zone DMZ
+
+| Équipement A | Port A | → | Équipement B | Port B | Type   | VLANs transportés                          |
+|--------------|--------|---|--------------|--------|--------|--------------------------------------------|
+| FW_DMZ       | IF-1   | → | SW-DMZ-A     | G0/4   | Trunk  | WEB_DMZ, ECO_DMZ, DNS_DMZ, ADM_DMZ         |
+| FW_DMZ       | IF-2   | → | SW-DMZ-B     | G0/4   | Trunk  | WEB_DMZ, ECO_DMZ, DNS_DMZ, ADM_DMZ         |
+| FW_DMZ       | IF-3   | → | FW_LAN       | IF-3   | Trunk  | Interconnexion LAN ↔ DMZ                    |
+| Hyp-DMZ-01   | NIC1   | → | SW-DMZ-A     | G0/1   | LACP   | Tous VLAN DMZ (MGT/CLS/STO/BCK/WEB/ECO/DNS/ADM) |
+| Hyp-DMZ-01   | NIC2   | → | SW-DMZ-B     | G0/1   | LACP   | Tous VLAN DMZ                              |
+| Hyp-DMZ-02   | NIC1   | → | SW-DMZ-A     | G0/2   | LACP   | Tous VLAN DMZ                              |
+| Hyp-DMZ-02   | NIC2   | → | SW-DMZ-B     | G0/2   | LACP   | Tous VLAN DMZ                              |
+| SAN-DMZ      | NIC1   | → | SW-DMZ-A     | G0/3   | Trunk  | STO_DMZ, BCK_DMZ                           |
+| SAN-DMZ      | NIC2   | → | SW-DMZ-B     | G0/3   | Trunk  | STO_DMZ, BCK_DMZ                           |
+| Jump-DMZ     | NIC1   | → | SW-DMZ-A     | G1/1   | Access | VLAN_ADM_DMZ                               |
+
 
 ---
 
